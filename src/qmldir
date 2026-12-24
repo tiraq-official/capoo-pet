@@ -1,0 +1,4 @@
+singleton SpriteBank 1.0 SpriteBank.qml
+ContextWatcher 1.0 ContextWatcher.qml
+PetPhysics 1.0 PetPhysics.qml
+PetBrain 1.0 PetBrain.qml
