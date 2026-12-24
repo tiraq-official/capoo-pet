@@ -9,7 +9,7 @@ Item {
     property real floorMargin: 4       // Small bottom offset above screen bottom
 
     // Pet visual size
-    property real baseSize: 96
+    property real baseSize: 92
     property real sizeScale: 1.0
     readonly property real petW: Math.round(baseSize * sizeScale)
     readonly property real petH: Math.round(baseSize * sizeScale)
@@ -88,10 +88,10 @@ Item {
                 detachAndFall();
             }
         } else if (surface === "window_left") {
-            petX = clampXForBorder(win.x - petW + 14);
+            petX = clampXForBorder(win.x - petW + 4);
             petY = Math.max(win.y - petH * 0.3, Math.min(win.y + win.h - petH * 0.7, petY));
         } else if (surface === "window_right") {
-            petX = clampXForBorder(win.x + win.w - 14);
+            petX = clampXForBorder(win.x + win.w - 4);
             petY = Math.max(win.y - petH * 0.3, Math.min(win.y + win.h - petH * 0.7, petY));
         }
     }
@@ -310,7 +310,7 @@ Item {
                         facing = 1;
                     } else {
                         surface = "window_right";
-                        petX = clampXForBorder(targetBorderWin.x + targetBorderWin.w - 14);
+                        petX = clampXForBorder(targetBorderWin.x + targetBorderWin.w - 4);
                         facing = -1;
                     }
                     petY = Math.min(floorY(), Math.max(targetBorderWin.y, targetBorderWin.y + targetBorderWin.h - petH));

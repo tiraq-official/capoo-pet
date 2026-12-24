@@ -51,7 +51,7 @@ capoo-pet mode auto         # Return to automatic context detection
 capoo-pet mode casual       # Force Casual / Mischief mode
 capoo-pet mode focus        # Force Focus / Polite mode
 capoo-pet mode gaming       # Force Gaming (click-through) mode
-capoo-pet size small        # 84px | medium (104px) | large (132px) | custom px
+capoo-pet size small        # tiny (76px) | small (92px, default) | medium (116px) | large (144px) | custom px
 capoo-pet stop              # Stop background process
 ```
 

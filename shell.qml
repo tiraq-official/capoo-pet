@@ -207,13 +207,14 @@ ShellRoot {
 
         function size(preset: string): string {
             var p = preset.toLowerCase();
-            if (p === "small") physics.baseSize = 84;
-            else if (p === "medium") physics.baseSize = 104;
-            else if (p === "large") physics.baseSize = 132;
+            if (p === "tiny") physics.baseSize = 76;
+            else if (p === "small") physics.baseSize = 92;
+            else if (p === "medium") physics.baseSize = 116;
+            else if (p === "large") physics.baseSize = 144;
             else {
                 var num = parseInt(p, 10);
                 if (!isNaN(num) && num >= 48 && num <= 240) physics.baseSize = num;
-                else return "error: use small|medium|large|<48..240>";
+                else return "error: use tiny|small|medium|large|<48..240>";
             }
             return "size=" + physics.baseSize + "px";
         }

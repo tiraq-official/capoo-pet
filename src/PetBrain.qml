@@ -212,8 +212,8 @@ Item {
                 physics.targetBorderWin = win;
                 physics.targetBorderSide = side;
                 physics.targetX = side === "left"
-                    ? physics.clampXForBorder(win.x - physics.petW + 14)
-                    : physics.clampXForBorder(win.x + win.w - 14);
+                    ? physics.clampXForBorder(win.x - physics.petW + 4)
+                    : physics.clampXForBorder(win.x + win.w - 4);
                 physics.moveIntent = "seek_border";
                 setAnim("run");
                 decisionTimer.interval = 6500;
