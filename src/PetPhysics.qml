@@ -343,7 +343,8 @@ Item {
             var minY = 6;
             var maxY = floorY();
             if ((surface === "window_left" || surface === "window_right") && attachedWindow) {
-                minY = windowTopPetY(attachedWindow);
+                // Trigger corner mantle as soon as Capoo's head reaches the window's top corner
+                minY = Math.max(-topHeadroom, attachedWindow.y - petH * 0.45);
                 maxY = Math.min(floorY(), attachedWindow.y + attachedWindow.h - petH);
             }
 
@@ -354,17 +355,28 @@ Item {
                     petY = minY;
                     moveIntent = "stop";
                     if ((surface === "window_left" || surface === "window_right") && attachedWindow) {
-                        // Smooth curved hop & mantle over the window corner onto window_top!
+                        // Hug the exact window corner and roll 90 deg smoothly onto window_top (zero pop!)
                         var win = attachedWindow;
                         var fromLeft = (surface === "window_left");
+                        var bodyOffset = petW * 0.24;
+                        // Align walk.gif's body center with where climb.gif's body actually was on the border
+                        if (fromLeft) {
+                            petX = Math.max(0, win.x - petW * 0.56);
+                        } else {
+                            petX = Math.min(screenW - petW, win.x + win.w - petW * 0.44);
+                        }
+                        petY = Math.max(-topHeadroom, win.y - petH * 0.62);
                         var endX = fromLeft
-                            ? Math.min(screenW - petW, win.x + 14)
-                            : Math.max(0, win.x + win.w - petW - 14);
+                            ? Math.min(screenW - petW, win.x + 10)
+                            : Math.max(0, win.x + win.w - petW - 10);
                         var endY = windowTopPetY(win);
                         var endFac = fromLeft ? 1 : -1;
                         facing = endFac;
-                        var startAng = fromLeft ? -72 : 72;
-                        startArcTransition("mantle_up", endX, endY, 24, 0.38, startAng, 0, "window_top", endFac, win);
+                        // Because Scale runs before Rotation:
+                        // - fromLeft (head RIGHT): -90 deg points head UP, feet toward RIGHT (onto left border!)
+                        // - fromRight (head LEFT): +90 deg points head UP, feet toward LEFT (onto right border!)
+                        var startAng = fromLeft ? -90 : 90;
+                        startArcTransition("mantle_up", endX, endY, 6, 0.42, startAng, 0, "window_top", endFac, win);
                     } else {
                         var topWin = pickClimbableWindow();
                         if (topWin) {
@@ -429,11 +441,11 @@ Item {
                     targetBorderWin = null;
 
                     if (intentWas === "seek_descend") {
-                        // Smoothly tip & hop over the top corner onto the vertical border!
-                        var endYDesc = Math.max(windowTopPetY(winRef) + 18, winRef.y + 8);
+                        // Smoothly tip 90 deg right over the corner onto the vertical border!
+                        var endYDesc = Math.max(windowTopPetY(winRef) + 22, winRef.y + 4);
                         facing = (sideRef === "left") ? -1 : 1;
-                        var endAngDesc = (sideRef === "left") ? -72 : 72;
-                        startArcTransition("mantle_down", g.x, endYDesc, 18, 0.34, 0, endAngDesc, endSurf, g.facing, winRef);
+                        var endAngDesc = (sideRef === "left") ? -90 : 90;
+                        startArcTransition("mantle_down", g.x, endYDesc, 6, 0.38, 0, endAngDesc, endSurf, g.facing, winRef);
                     } else {
                         var endYClimb = Math.min(floorY(), Math.max(windowTopPetY(winRef) + 24, winRef.y + winRef.h - petH));
                         if (Math.abs(petY - endYClimb) > 28) {

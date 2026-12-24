@@ -87,34 +87,43 @@ ShellRoot {
                 NumberAnimation { duration: 250 }
             }
 
-            AnimatedImage {
-                id: capooSprite
+            // Outer rotator applies pure screen-space rotation AFTER inner Scale mirroring
+            Item {
+                id: spriteRotator
                 anchors.fill: parent
-                source: brain.currentSource
-                fillMode: Image.PreserveAspectFit
-                smooth: true
-                mipmap: true
-                playing: root.petVisible
-                cache: true
-                rotation: physics.spriteAngle
-                transformOrigin: Item.Center
-
-                // Automatic mirroring:
-                // - Horizontal flip when facing differs from sprite's nativeFacing
-                // - Vertical flip when climbing downward
-                property bool flipH: {
-                    if (brain.currentNativeFacing === 0) return false;
-                    return (physics.facing !== brain.currentNativeFacing);
-                }
-                property bool flipV: {
-                    return (brain.currentState === "climb" && physics.climbDir > 0);
+                transform: Rotation {
+                    origin.x: spriteRotator.width / 2
+                    origin.y: spriteRotator.height * 0.76
+                    angle: physics.spriteAngle
                 }
 
-                transform: Scale {
-                    origin.x: capooSprite.width / 2
-                    origin.y: capooSprite.height / 2
-                    xScale: capooSprite.flipH ? -1 : 1
-                    yScale: capooSprite.flipV ? -1 : 1
+                AnimatedImage {
+                    id: capooSprite
+                    anchors.fill: parent
+                    source: brain.currentSource
+                    fillMode: Image.PreserveAspectFit
+                    smooth: true
+                    mipmap: true
+                    playing: root.petVisible
+                    cache: true
+
+                    // Automatic mirroring:
+                    // - Horizontal flip when facing differs from sprite's nativeFacing
+                    // - Vertical flip when climbing downward
+                    property bool flipH: {
+                        if (brain.currentNativeFacing === 0) return false;
+                        return (physics.facing !== brain.currentNativeFacing);
+                    }
+                    property bool flipV: {
+                        return (brain.currentState === "climb" && physics.climbDir > 0);
+                    }
+
+                    transform: Scale {
+                        origin.x: capooSprite.width / 2
+                        origin.y: capooSprite.height / 2
+                        xScale: capooSprite.flipH ? -1 : 1
+                        yScale: capooSprite.flipV ? -1 : 1
+                    }
                 }
             }
 
