@@ -87,7 +87,7 @@ Item {
             return;
         }
 
-        physics.sizeScale = 1.0;
+        physics.sizeScale = (mode === "focus") ? 0.88 : 1.0;
 
         if (mode === "focus") {
             if (physics.surface === "window_left" || physics.surface === "window_right" ||
@@ -124,25 +124,30 @@ Item {
     function pickFocusActivity() {
         physics.moveIntent = "stop";
         isPeekingEdge = false;
+        physics.sizeScale = 0.88;
         physics.petX = politeCornerX();
         physics.petY = physics.floorY();
 
+        // Nominal, calm corner activities (long 12-20s intervals so Capoo never distracts while working)
         var r = Math.random();
-        if (watcher.musicPlaying && r < 0.45) {
-            setAnim("vibe");
-        } else if (r < 0.50) {
-            setAnim("study");
-        } else if (r < 0.80) {
+        if (watcher.musicPlaying && r < 0.35) {
+            // Calm head-bob only (vibe1.gif, not full DJ/dance)
+            currentState = "vibe";
+            currentFile = "vibe1.gif";
+            currentSource = SpriteBank.gifBase + "vibe1.gif";
+            currentNativeFacing = 0;
+        } else if (r < 0.52) {
+            // Quiet book reading (study.gif)
+            currentState = "study";
+            currentFile = "study.gif";
+            currentSource = SpriteBank.gifBase + "study.gif";
+            currentNativeFacing = 0;
+        } else if (r < 0.86) {
             setAnim("sleep");
-        } else if (r < 0.92) {
-            setAnim("idle");
         } else {
-            isPeekingEdge = true;
-            physics.petX = physics.screenW - physics.petW + 4;
-            physics.facing = 1;
-            setAnim("peek");
+            setAnim("idle");
         }
-        decisionTimer.interval = 7000 + Math.floor(Math.random() * 6000);
+        decisionTimer.interval = 12000 + Math.floor(Math.random() * 8000);
         decisionTimer.restart();
     }
 

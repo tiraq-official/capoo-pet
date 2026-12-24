@@ -81,7 +81,7 @@ ShellRoot {
             y: Math.round(physics.petY)
             width: physics.petW
             height: physics.petH
-            opacity: watcher.effectiveMode === "gaming" ? 0.85 : 1.0
+            opacity: watcher.effectiveMode === "gaming" ? 0.82 : (watcher.effectiveMode === "focus" ? 0.92 : 1.0)
 
             Behavior on opacity {
                 NumberAnimation { duration: 250 }
@@ -206,6 +206,12 @@ ShellRoot {
             return root.petVisible ? "visible" : "hidden";
         }
 
+        function focus(): string {
+            watcher.modeOverride = (watcher.modeOverride === "focus") ? "auto" : "focus";
+            brain.reactToContextChange();
+            return "mode=" + watcher.effectiveMode + " (override=" + watcher.modeOverride + ")";
+        }
+
         function mode(newMode: string): string {
             var m = newMode.toLowerCase();
             if (m !== "auto" && m !== "casual" && m !== "focus" && m !== "gaming") {
@@ -236,6 +242,7 @@ ShellRoot {
                 mode: watcher.effectiveMode,
                 override: watcher.modeOverride,
                 reason: watcher.activityReason,
+                backend: watcher.backend,
                 music: watcher.musicPlaying,
                 musicTitle: watcher.musicTitle,
                 state: brain.currentState,

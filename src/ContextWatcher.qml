@@ -10,6 +10,7 @@ Item {
     readonly property string effectiveMode: modeOverride === "auto" ? detectedMode : modeOverride
 
     property string activityReason: "desktop"
+    property string backend: "url_bridge"
     property bool musicPlaying: false
     property string musicTitle: ""
     property int workspaceId: 1
@@ -43,6 +44,7 @@ Item {
 
                     if (data.mode) watcher.detectedMode = data.mode;
                     if (data.reason !== undefined) watcher.activityReason = data.reason;
+                    if (data.backend !== undefined) watcher.backend = data.backend;
                     if (data.music !== undefined) watcher.musicPlaying = !!data.music;
                     if (data.music_title !== undefined) watcher.musicTitle = data.music_title;
                     if (data.workspace !== undefined) watcher.workspaceId = data.workspace;
