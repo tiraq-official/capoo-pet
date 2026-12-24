@@ -430,9 +430,7 @@ Item {
             brain.decideNextAction();
         }
         function onTransitionStarted(kind) {
-            if (kind === "mantle_up" || kind === "mantle_down") {
-                brain.setAnim("walk");
-            } else if (kind === "leap_border") {
+            if (kind === "spring_up" || kind === "spring_down" || kind === "leap_border") {
                 brain.setAnim("run");
             }
         }

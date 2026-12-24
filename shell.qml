@@ -87,15 +87,23 @@ ShellRoot {
                 NumberAnimation { duration: 250 }
             }
 
-            // Outer rotator applies pure screen-space rotation AFTER inner Scale mirroring
+            // Outer rotator applies squash-and-stretch (anchored at feet) + screen-space rotation AFTER inner mirroring
             Item {
                 id: spriteRotator
                 anchors.fill: parent
-                transform: Rotation {
-                    origin.x: spriteRotator.width / 2
-                    origin.y: spriteRotator.height * 0.76
-                    angle: physics.spriteAngle
-                }
+                transform: [
+                    Scale {
+                        origin.x: spriteRotator.width / 2
+                        origin.y: spriteRotator.height * 0.92
+                        xScale: physics.spriteScaleX
+                        yScale: physics.spriteScaleY
+                    },
+                    Rotation {
+                        origin.x: spriteRotator.width / 2
+                        origin.y: spriteRotator.height * 0.65
+                        angle: physics.spriteAngle
+                    }
+                ]
 
                 AnimatedImage {
                     id: capooSprite

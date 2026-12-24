@@ -24,6 +24,8 @@ Item {
     property real vy: 0
     property real fallStartY: 900
     property real spriteAngle: 0
+    property real spriteScaleX: 1.0
+    property real spriteScaleY: 1.0
     property int facing: 1             // -1 = left, 1 = right
     property int climbDir: -1          // -1 = climbing up, 1 = climbing down
 
@@ -41,6 +43,7 @@ Item {
     property real transStartY: 0
     property real transEndX: 0
     property real transEndY: 0
+    property real transArcX: 0
     property real transArcHeight: 24
     property real transStartAngle: 0
     property real transEndAngle: 0
@@ -105,9 +108,11 @@ Item {
         petX = g.x;
         facing = g.facing;
         spriteAngle = 0;
+        spriteScaleX = 1.0;
+        spriteScaleY = 1.0;
     }
 
-    function startArcTransition(kind, endX, endY, arcH, dur, startAng, endAng, endSurf, endFac, win) {
+    function startArcTransition(kind, endX, endY, arcH, dur, startAng, endAng, endSurf, endFac, win, arcX) {
         transKind = kind;
         transT = 0;
         transDur = dur;
@@ -115,6 +120,7 @@ Item {
         transStartY = petY;
         transEndX = endX;
         transEndY = endY;
+        transArcX = (arcX !== undefined) ? arcX : 0;
         transArcHeight = arcH;
         transStartAngle = startAng;
         transEndAngle = endAng;
@@ -127,6 +133,8 @@ Item {
         vx = 0;
         vy = 0;
         spriteAngle = startAng;
+        spriteScaleX = 1.0;
+        spriteScaleY = 1.0;
         transitionStarted(kind);
     }
 
@@ -179,6 +187,8 @@ Item {
         attachedWindow = null;
         moveIntent = "stop";
         spriteAngle = 0;
+        spriteScaleX = 1.0;
+        spriteScaleY = 1.0;
         fallStartY = petY;
         vy = 60;
         vx = (Math.random() - 0.5) * 90;
@@ -191,6 +201,8 @@ Item {
         attachedWindow = null;
         moveIntent = "stop";
         spriteAngle = 0;
+        spriteScaleX = 1.0;
+        spriteScaleY = 1.0;
         vx = 0;
         vy = 0;
     }
@@ -248,19 +260,66 @@ Item {
     function step(dt) {
         if (surface === "grabbed") return;
 
-        // 0. SMOOTH CORNER-VAULT / LEAP ARC TRANSITION (zero teleporting!)
+        // 0. BOUNCY SPRING-JUMP / LEAP ARC TRANSITION
         if (surface === "transition") {
             transT = Math.min(1.0, transT + dt / Math.max(0.05, transDur));
-            // Smoothstep easing for natural acceleration & landing
-            var u = transT * transT * (3.0 - 2.0 * transT);
-            petX = transStartX + (transEndX - transStartX) * u;
-            petY = transStartY + (transEndY - transStartY) * u - Math.sin(transT * Math.PI) * transArcHeight;
-            spriteAngle = transStartAngle + (transEndAngle - transStartAngle) * u;
+
+            if (transKind === "spring_up" || transKind === "spring_down") {
+                var jumpDir = (transEndX >= transStartX) ? 1 : -1;
+                if (transT < 0.22) {
+                    // Phase 1: Coil / crouch anticipation like a spring
+                    var c = Math.sin((transT / 0.22) * Math.PI * 0.5);
+                    petX = transStartX;
+                    petY = transStartY;
+                    spriteScaleX = 1.0 + 0.26 * c;
+                    spriteScaleY = 1.0 - 0.28 * c;
+                    spriteAngle = -jumpDir * 8.0 * c;
+                } else if (transT < 0.84) {
+                    // Phase 2: Spring launch & parabolic arc onto target surface
+                    var a = (transT - 0.22) / 0.62;
+                    var ux = 1.0 - Math.pow(1.0 - a, 1.55);
+                    var arc = 4.0 * a * (1.0 - a);
+                    petX = transStartX + (transEndX - transStartX) * ux;
+                    petY = Math.max(-topHeadroom, transStartY + (transEndY - transStartY) * a - arc * transArcHeight);
+
+                    // Cartoon stretch on takeoff, round at apex, slight stretch before landing
+                    var stretch = Math.sin(a * Math.PI);
+                    if (a < 0.45) {
+                        var st = 1.0 - (a / 0.45);
+                        spriteScaleX = 1.0 - 0.16 * st;
+                        spriteScaleY = 1.0 + 0.22 * st;
+                    } else {
+                        spriteScaleX = 1.0 - 0.06 * (1.0 - stretch);
+                        spriteScaleY = 1.0 + 0.08 * (1.0 - stretch);
+                    }
+                    spriteAngle = jumpDir * (14.0 * (1.0 - 2.0 * a));
+                } else {
+                    // Phase 3: Soft elastic landing squash-and-rebound
+                    var q = (transT - 0.84) / 0.16;
+                    var sq = Math.sin(q * Math.PI);
+                    petX = transEndX;
+                    petY = transEndY;
+                    spriteScaleX = 1.0 + 0.22 * sq;
+                    spriteScaleY = 1.0 - 0.22 * sq;
+                    spriteAngle = 0;
+                }
+            } else {
+                // Smoothstep arc for leap_border
+                var u = transT * transT * (3.0 - 2.0 * transT);
+                var s = Math.sin(transT * Math.PI);
+                petX = transStartX + (transEndX - transStartX) * u + s * transArcX;
+                petY = Math.max(-topHeadroom, transStartY + (transEndY - transStartY) * u - s * transArcHeight);
+                spriteAngle = transStartAngle + (transEndAngle - transStartAngle) * u;
+                spriteScaleX = 1.0 - 0.08 * s;
+                spriteScaleY = 1.0 + 0.10 * s;
+            }
 
             if (transT >= 1.0) {
                 petX = transEndX;
                 petY = transEndY;
                 spriteAngle = 0;
+                spriteScaleX = 1.0;
+                spriteScaleY = 1.0;
                 facing = transEndFacing;
                 surface = transEndSurface;
                 if (transWin) {
@@ -272,9 +331,9 @@ Item {
                 transKind = "";
                 transWin = null;
 
-                if (doneKind === "mantle_up") {
+                if (doneKind === "spring_up") {
                     reachedClimbTop(doneWin);
-                } else if (doneKind === "mantle_down") {
+                } else if (doneKind === "spring_down") {
                     latchedBorder(true);
                 } else if (doneKind === "leap_border") {
                     latchedBorder(false);
@@ -343,8 +402,8 @@ Item {
             var minY = 6;
             var maxY = floorY();
             if ((surface === "window_left" || surface === "window_right") && attachedWindow) {
-                // Trigger corner mantle as soon as Capoo's head reaches the window's top corner
-                minY = Math.max(-topHeadroom, attachedWindow.y - petH * 0.45);
+                // Trigger corner crawl right when caterpillar Capoo's head reaches the window's top corner
+                minY = Math.max(-topHeadroom, attachedWindow.y - petH * 0.08);
                 maxY = Math.min(floorY(), attachedWindow.y + attachedWindow.h - petH);
             }
 
@@ -355,28 +414,18 @@ Item {
                     petY = minY;
                     moveIntent = "stop";
                     if ((surface === "window_left" || surface === "window_right") && attachedWindow) {
-                        // Hug the exact window corner and roll 90 deg smoothly onto window_top (zero pop!)
+                        // Bouncy cartoon spring-jump off the corner right onto the top bar!
                         var win = attachedWindow;
                         var fromLeft = (surface === "window_left");
-                        var bodyOffset = petW * 0.24;
-                        // Align walk.gif's body center with where climb.gif's body actually was on the border
-                        if (fromLeft) {
-                            petX = Math.max(0, win.x - petW * 0.56);
-                        } else {
-                            petX = Math.min(screenW - petW, win.x + win.w - petW * 0.44);
-                        }
-                        petY = Math.max(-topHeadroom, win.y - petH * 0.62);
                         var endX = fromLeft
-                            ? Math.min(screenW - petW, win.x + 10)
-                            : Math.max(0, win.x + win.w - petW - 10);
+                            ? Math.min(screenW - petW, win.x + 22)
+                            : Math.max(0, win.x + win.w - petW - 22);
                         var endY = windowTopPetY(win);
                         var endFac = fromLeft ? 1 : -1;
+                        // Align compact jump sprite right at the corner where caterpillar's head reached
+                        petY = Math.max(-topHeadroom, win.y - petH * 0.42);
                         facing = endFac;
-                        // Because Scale runs before Rotation:
-                        // - fromLeft (head RIGHT): -90 deg points head UP, feet toward RIGHT (onto left border!)
-                        // - fromRight (head LEFT): +90 deg points head UP, feet toward LEFT (onto right border!)
-                        var startAng = fromLeft ? -90 : 90;
-                        startArcTransition("mantle_up", endX, endY, 6, 0.42, startAng, 0, "window_top", endFac, win);
+                        startArcTransition("spring_up", endX, endY, 42, 0.48, 0, 0, "window_top", endFac, win, 0);
                     } else {
                         var topWin = pickClimbableWindow();
                         if (topWin) {
@@ -384,7 +433,7 @@ Item {
                             var endY2 = windowTopPetY(topWin);
                             var endFac2 = petX > screenW * 0.5 ? -1 : 1;
                             facing = endFac2;
-                            startArcTransition("mantle_up", endX2, endY2, 22, 0.36, endFac2 > 0 ? -65 : 65, 0, "window_top", endFac2, topWin);
+                            startArcTransition("spring_up", endX2, endY2, 38, 0.46, 0, 0, "window_top", endFac2, topWin, 0);
                         } else {
                             reachedClimbTop(null);
                         }
@@ -441,11 +490,11 @@ Item {
                     targetBorderWin = null;
 
                     if (intentWas === "seek_descend") {
-                        // Smoothly tip 90 deg right over the corner onto the vertical border!
-                        var endYDesc = Math.max(windowTopPetY(winRef) + 22, winRef.y + 4);
+                        // Bouncy spring-hop off the top bar cleanly onto the vertical border!
+                        var endYDesc = Math.max(windowTopPetY(winRef) + 26, winRef.y + 8);
                         facing = (sideRef === "left") ? -1 : 1;
-                        var endAngDesc = (sideRef === "left") ? -90 : 90;
-                        startArcTransition("mantle_down", g.x, endYDesc, 6, 0.38, 0, endAngDesc, endSurf, g.facing, winRef);
+                        climbDir = 1;
+                        startArcTransition("spring_down", g.x, endYDesc, 26, 0.42, 0, 0, endSurf, g.facing, winRef, 0);
                     } else {
                         var endYClimb = Math.min(floorY(), Math.max(windowTopPetY(winRef) + 24, winRef.y + winRef.h - petH));
                         if (Math.abs(petY - endYClimb) > 28) {
