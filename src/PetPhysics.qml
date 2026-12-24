@@ -17,20 +17,36 @@ Item {
     // Transparent headroom at top of the 180x180 sprite (~40% of petH)
     readonly property real topHeadroom: Math.round(petH * 0.40)
 
-    // Position & velocity
+    // Position, velocity & dynamic sprite tilt/rotation
     property real petX: 260
     property real petY: 900
     property real vx: 0
     property real vy: 0
     property real fallStartY: 900
+    property real spriteAngle: 0
     property int facing: 1             // -1 = left, 1 = right
     property int climbDir: -1          // -1 = climbing up, 1 = climbing down
 
     // Surface attachment state:
-    // "floor" | "window_top" | "window_left" | "window_right" | "screen_left" | "screen_right" | "air" | "grabbed"
+    // "floor" | "window_top" | "window_left" | "window_right" | "screen_left" | "screen_right" | "air" | "grabbed" | "transition"
     property string surface: "floor"
     property string attachedWindowAddr: ""
     property var attachedWindow: null
+
+    // Smooth curved transition state (mantle_up | mantle_down | leap_border)
+    property string transKind: ""
+    property real transT: 0
+    property real transDur: 0.38
+    property real transStartX: 0
+    property real transStartY: 0
+    property real transEndX: 0
+    property real transEndY: 0
+    property real transArcHeight: 24
+    property real transStartAngle: 0
+    property real transEndAngle: 0
+    property string transEndSurface: ""
+    property int transEndFacing: 1
+    property var transWin: null
 
     // Visible windows list from ContextWatcher
     property var windows: []
@@ -55,6 +71,7 @@ Item {
     signal latchedBorder(bool descending)
     signal reachedClimbTop(var win)
     signal reachedClimbBottom()
+    signal transitionStarted(string kind)
 
     function floorY() {
         return Math.max(0, screenH - petH - floorMargin);
@@ -87,6 +104,30 @@ Item {
         surface = (side === "left") ? "window_left" : "window_right";
         petX = g.x;
         facing = g.facing;
+        spriteAngle = 0;
+    }
+
+    function startArcTransition(kind, endX, endY, arcH, dur, startAng, endAng, endSurf, endFac, win) {
+        transKind = kind;
+        transT = 0;
+        transDur = dur;
+        transStartX = petX;
+        transStartY = petY;
+        transEndX = endX;
+        transEndY = endY;
+        transArcHeight = arcH;
+        transStartAngle = startAng;
+        transEndAngle = endAng;
+        transEndSurface = endSurf;
+        transEndFacing = endFac;
+        transWin = win;
+
+        surface = "transition";
+        moveIntent = "stop";
+        vx = 0;
+        vy = 0;
+        spriteAngle = startAng;
+        transitionStarted(kind);
     }
 
     function findWindowByAddr(addr) {
@@ -137,6 +178,7 @@ Item {
         attachedWindowAddr = "";
         attachedWindow = null;
         moveIntent = "stop";
+        spriteAngle = 0;
         fallStartY = petY;
         vy = 60;
         vx = (Math.random() - 0.5) * 90;
@@ -148,6 +190,7 @@ Item {
         attachedWindowAddr = "";
         attachedWindow = null;
         moveIntent = "stop";
+        spriteAngle = 0;
         vx = 0;
         vy = 0;
     }
@@ -204,6 +247,41 @@ Item {
 
     function step(dt) {
         if (surface === "grabbed") return;
+
+        // 0. SMOOTH CORNER-VAULT / LEAP ARC TRANSITION (zero teleporting!)
+        if (surface === "transition") {
+            transT = Math.min(1.0, transT + dt / Math.max(0.05, transDur));
+            // Smoothstep easing for natural acceleration & landing
+            var u = transT * transT * (3.0 - 2.0 * transT);
+            petX = transStartX + (transEndX - transStartX) * u;
+            petY = transStartY + (transEndY - transStartY) * u - Math.sin(transT * Math.PI) * transArcHeight;
+            spriteAngle = transStartAngle + (transEndAngle - transStartAngle) * u;
+
+            if (transT >= 1.0) {
+                petX = transEndX;
+                petY = transEndY;
+                spriteAngle = 0;
+                facing = transEndFacing;
+                surface = transEndSurface;
+                if (transWin) {
+                    attachedWindow = transWin;
+                    attachedWindowAddr = transWin.address;
+                }
+                var doneKind = transKind;
+                var doneWin = transWin;
+                transKind = "";
+                transWin = null;
+
+                if (doneKind === "mantle_up") {
+                    reachedClimbTop(doneWin);
+                } else if (doneKind === "mantle_down") {
+                    latchedBorder(true);
+                } else if (doneKind === "leap_border") {
+                    latchedBorder(false);
+                }
+            }
+            return;
+        }
 
         // 1. AIR / GRAVITY
         if (surface === "air") {
@@ -276,27 +354,25 @@ Item {
                     petY = minY;
                     moveIntent = "stop";
                     if ((surface === "window_left" || surface === "window_right") && attachedWindow) {
+                        // Smooth curved hop & mantle over the window corner onto window_top!
                         var win = attachedWindow;
-                        if (surface === "window_left") {
-                            petX = Math.min(screenW - petW, win.x + 14);
-                            facing = 1;
-                        } else {
-                            petX = Math.max(0, win.x + win.w - petW - 14);
-                            facing = -1;
-                        }
-                        petY = windowTopPetY(win);
-                        surface = "window_top";
-                        reachedClimbTop(win);
+                        var fromLeft = (surface === "window_left");
+                        var endX = fromLeft
+                            ? Math.min(screenW - petW, win.x + 14)
+                            : Math.max(0, win.x + win.w - petW - 14);
+                        var endY = windowTopPetY(win);
+                        var endFac = fromLeft ? 1 : -1;
+                        facing = endFac;
+                        var startAng = fromLeft ? -72 : 72;
+                        startArcTransition("mantle_up", endX, endY, 24, 0.38, startAng, 0, "window_top", endFac, win);
                     } else {
                         var topWin = pickClimbableWindow();
                         if (topWin) {
-                            attachedWindow = topWin;
-                            attachedWindowAddr = topWin.address;
-                            surface = "window_top";
-                            petY = windowTopPetY(topWin);
-                            petX = Math.max(topWin.x + 12, Math.min(topWin.x + topWin.w - petW - 12, petX));
-                            facing = petX > screenW * 0.5 ? -1 : 1;
-                            reachedClimbTop(topWin);
+                            var endX2 = Math.max(topWin.x + 12, Math.min(topWin.x + topWin.w - petW - 12, petX));
+                            var endY2 = windowTopPetY(topWin);
+                            var endFac2 = petX > screenW * 0.5 ? -1 : 1;
+                            facing = endFac2;
+                            startArcTransition("mantle_up", endX2, endY2, 22, 0.36, endFac2 > 0 ? -65 : 65, 0, "window_top", endFac2, topWin);
                         } else {
                             reachedClimbTop(null);
                         }
@@ -308,11 +384,16 @@ Item {
                 if (petY >= maxY) {
                     petY = maxY;
                     moveIntent = "stop";
-                    surface = "floor";
-                    attachedWindowAddr = "";
-                    attachedWindow = null;
-                    petY = floorY();
-                    reachedClimbBottom();
+                    if (petY < floorY() - 20) {
+                        // Reached bottom of a floating window -> drop gently to floor
+                        detachAndFall();
+                    } else {
+                        surface = "floor";
+                        attachedWindowAddr = "";
+                        attachedWindow = null;
+                        petY = floorY();
+                        reachedClimbBottom();
+                    }
                 }
             }
             return;
@@ -342,16 +423,29 @@ Item {
                 moveIntent = "stop";
                 if ((intentWas === "seek_border" || intentWas === "seek_descend") && targetBorderWin) {
                     var winRef = targetBorderWin;
-                    applyWindowBorderAttach(winRef, targetBorderSide);
+                    var sideRef = targetBorderSide;
+                    var g = borderAttachGeom(winRef, sideRef);
+                    var endSurf = (sideRef === "left") ? "window_left" : "window_right";
+                    targetBorderWin = null;
+
                     if (intentWas === "seek_descend") {
-                        // Start climbing down from just below the top edge!
-                        petY = Math.max(windowTopPetY(winRef) + 12, winRef.y);
-                        targetBorderWin = null;
-                        latchedBorder(true);
+                        // Smoothly tip & hop over the top corner onto the vertical border!
+                        var endYDesc = Math.max(windowTopPetY(winRef) + 18, winRef.y + 8);
+                        facing = (sideRef === "left") ? -1 : 1;
+                        var endAngDesc = (sideRef === "left") ? -72 : 72;
+                        startArcTransition("mantle_down", g.x, endYDesc, 18, 0.34, 0, endAngDesc, endSurf, g.facing, winRef);
                     } else {
-                        petY = Math.min(floorY(), Math.max(windowTopPetY(winRef) + 24, winRef.y + winRef.h - petH));
-                        targetBorderWin = null;
-                        latchedBorder(false);
+                        var endYClimb = Math.min(floorY(), Math.max(windowTopPetY(winRef) + 24, winRef.y + winRef.h - petH));
+                        if (Math.abs(petY - endYClimb) > 28) {
+                            // Floating window above floor -> leap smoothly up onto its border!
+                            facing = g.facing;
+                            var leapDur = Math.min(0.45, Math.max(0.24, Math.abs(petY - endYClimb) / 900.0));
+                            startArcTransition("leap_border", g.x, endYClimb, 30, leapDur, 0, g.facing > 0 ? -25 : 25, endSurf, g.facing, winRef);
+                        } else {
+                            applyWindowBorderAttach(winRef, sideRef);
+                            petY = endYClimb;
+                            latchedBorder(false);
+                        }
                     }
                 } else {
                     reachedCorner();

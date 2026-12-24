@@ -147,7 +147,7 @@ Item {
     }
 
     function decideNextAction() {
-        if (physics.surface === "grabbed" || physics.surface === "air") return;
+        if (physics.surface === "grabbed" || physics.surface === "air" || physics.surface === "transition") return;
 
         var mode = watcher.effectiveMode;
         if (mode === "gaming") {
@@ -423,6 +423,13 @@ Item {
         function onReachedClimbBottom() {
             brain.windowTopStartMs = 0;
             brain.decideNextAction();
+        }
+        function onTransitionStarted(kind) {
+            if (kind === "mantle_up" || kind === "mantle_down") {
+                brain.setAnim("walk");
+            } else if (kind === "leap_border") {
+                brain.setAnim("run");
+            }
         }
     }
 

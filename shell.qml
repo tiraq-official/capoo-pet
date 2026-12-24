@@ -96,6 +96,8 @@ ShellRoot {
                 mipmap: true
                 playing: root.petVisible
                 cache: true
+                rotation: physics.spriteAngle
+                transformOrigin: Item.Center
 
                 // Automatic mirroring:
                 // - Horizontal flip when facing differs from sprite's nativeFacing
