@@ -14,9 +14,7 @@ Item {
     readonly property real petW: Math.round(baseSize * sizeScale)
     readonly property real petH: Math.round(baseSize * sizeScale)
 
-    // Top transparent headroom inside the 180x180 normalized sprite (~42% of petH)
-    // Allowing petY down to -topHeadroom lets Capoo's feet perch on top of tiled windows
-    // right under a top bar while keeping his ears 100% visible on screen!
+    // Transparent headroom at top of the 180x180 sprite (~40% of petH)
     readonly property real topHeadroom: Math.round(petH * 0.40)
 
     // Position & velocity
@@ -62,8 +60,38 @@ Item {
     }
 
     function windowTopPetY(win) {
-        // Place Capoo's feet right on top of win.y, allowing transparent headroom above y=0
         return Math.max(-topHeadroom, win.y - petH + 6);
+    }
+
+    // Compute exact { x, facing } so Capoo's 6 feet in climb.gif cling PIXEL-FLUSH to the border!
+    // Note: climb.gif is right-anchored (feet at x = petW - 1 when facing === 1;
+    // when flipped with facing === -1, feet are at x = 1).
+    function borderAttachGeom(win, side) {
+        var bodyW = petW * 0.55;
+        if (side === "left") {
+            // Can Capoo cling to the OUTSIDE of the left border?
+            if (win.x >= bodyW) {
+                return { x: win.x - petW + 2, facing: 1 };
+            }
+            // Window is flush against left monitor edge -> cling to INSIDE of left border, feet pointing LEFT!
+            return { x: Math.max(0, win.x - 2), facing: -1 };
+        } else {
+            // Can Capoo cling to the OUTSIDE of the right border?
+            if (win.x + win.w <= screenW - bodyW) {
+                return { x: win.x + win.w - 2, facing: -1 };
+            }
+            // Window is flush against right monitor edge -> cling to INSIDE of right border, feet pointing RIGHT!
+            return { x: Math.min(screenW - petW, win.x + win.w - petW + 2), facing: 1 };
+        }
+    }
+
+    function applyWindowBorderAttach(win, side) {
+        var g = borderAttachGeom(win, side);
+        attachedWindow = win;
+        attachedWindowAddr = win.address;
+        surface = (side === "left") ? "window_left" : "window_right";
+        petX = g.x;
+        facing = g.facing;
     }
 
     function findWindowByAddr(addr) {
@@ -98,16 +126,16 @@ Item {
                 detachAndFall();
             }
         } else if (surface === "window_left") {
-            petX = clampXForBorder(win.x - petW + 4);
+            var gl = borderAttachGeom(win, "left");
+            petX = gl.x;
+            facing = gl.facing;
             petY = Math.max(windowTopPetY(win), Math.min(win.y + win.h - petH * 0.7, petY));
         } else if (surface === "window_right") {
-            petX = clampXForBorder(win.x + win.w - 4);
+            var gr = borderAttachGeom(win, "right");
+            petX = gr.x;
+            facing = gr.facing;
             petY = Math.max(windowTopPetY(win), Math.min(win.y + win.h - petH * 0.7, petY));
         }
-    }
-
-    function clampXForBorder(x) {
-        return Math.max(0, Math.min(screenW - petW, x));
     }
 
     function detachAndFall() {
@@ -146,26 +174,18 @@ Item {
         if (!windows || windows.length === 0) return false;
         var cx = px + petW * 0.5;
         var cy = py + petH * 0.5;
-        var snapDist = 36;
+        var snapDist = 40;
 
         for (var i = 0; i < windows.length; i++) {
             var w = windows[i];
             if (w.h < petH * 1.3) continue;
             if (cy >= w.y + 12 && cy <= w.y + w.h - 12) {
-                if (Math.abs((px + petW - 4) - w.x) < snapDist || Math.abs(cx - w.x) < snapDist) {
-                    surface = "window_left";
-                    attachedWindowAddr = w.address;
-                    attachedWindow = w;
-                    petX = clampXForBorder(w.x - petW + 4);
-                    facing = 1;
+                if (Math.abs(px - w.x) < snapDist || Math.abs(cx - w.x) < snapDist) {
+                    applyWindowBorderAttach(w, "left");
                     return true;
                 }
-                if (Math.abs((px + 4) - (w.x + w.w)) < snapDist || Math.abs(cx - (w.x + w.w)) < snapDist) {
-                    surface = "window_right";
-                    attachedWindowAddr = w.address;
-                    attachedWindow = w;
-                    petX = clampXForBorder(w.x + w.w - 4);
-                    facing = -1;
+                if (Math.abs((px + petW) - (w.x + w.w)) < snapDist || Math.abs(cx - (w.x + w.w)) < snapDist) {
+                    applyWindowBorderAttach(w, "right");
                     return true;
                 }
             }
@@ -204,7 +224,6 @@ Item {
                 vx = -Math.abs(vx) * 0.45;
             }
 
-            // Land on top edge of any non-fullscreen window (including tiled windows under top bar!)
             if (vy > 0 && windows && windows.length > 0) {
                 var cx = petX + petW * 0.5;
                 var currBottom = petY + petH;
@@ -239,7 +258,7 @@ Item {
             return;
         }
 
-        // 2. VERTICAL CLIMBING (window_left / window_right / screen_left / screen_right)
+        // 2. VERTICAL CLIMBING
         if (surface === "window_left" || surface === "window_right" ||
             surface === "screen_left" || surface === "screen_right") {
 
@@ -257,7 +276,6 @@ Item {
                     petY = minY;
                     moveIntent = "stop";
                     if ((surface === "window_left" || surface === "window_right") && attachedWindow) {
-                        // Hop cleanly onto the top border of the window (even tiled Firefox!)
                         var win = attachedWindow;
                         if (surface === "window_left") {
                             petX = Math.min(screenW - petW, win.x + 14);
@@ -270,7 +288,6 @@ Item {
                         surface = "window_top";
                         reachedClimbTop(win);
                     } else {
-                        // Reached top of screen edge: hop onto a top window if one exists, else climb down!
                         var topWin = pickClimbableWindow();
                         if (topWin) {
                             attachedWindow = topWin;
@@ -324,17 +341,7 @@ Item {
                 var wasBorder = (moveIntent === "seek_border");
                 moveIntent = "stop";
                 if (wasBorder && targetBorderWin) {
-                    attachedWindow = targetBorderWin;
-                    attachedWindowAddr = targetBorderWin.address;
-                    if (targetBorderSide === "left") {
-                        surface = "window_left";
-                        petX = clampXForBorder(targetBorderWin.x - petW + 4);
-                        facing = 1;
-                    } else {
-                        surface = "window_right";
-                        petX = clampXForBorder(targetBorderWin.x + targetBorderWin.w - 4);
-                        facing = -1;
-                    }
+                    applyWindowBorderAttach(targetBorderWin, targetBorderSide);
                     petY = Math.min(floorY(), Math.max(windowTopPetY(targetBorderWin) + 24, targetBorderWin.y + targetBorderWin.h - petH));
                     targetBorderWin = null;
                     latchedBorder();

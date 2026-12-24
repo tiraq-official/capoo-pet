@@ -210,9 +210,7 @@ Item {
 
                 physics.targetBorderWin = win;
                 physics.targetBorderSide = side;
-                physics.targetX = side === "left"
-                    ? physics.clampXForBorder(win.x - physics.petW + 4)
-                    : physics.clampXForBorder(win.x + win.w - 4);
+                physics.targetX = physics.borderAttachGeom(win, side).x;
                 physics.moveIntent = "seek_border";
                 setAnim("run");
                 decisionTimer.interval = 7500;
