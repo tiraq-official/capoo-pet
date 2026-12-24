@@ -31,6 +31,9 @@ QtObject {
         "fall": [
             { file: "fall.gif", nativeFacing: 0 }
         ],
+        "dizzy": [
+            { file: "dizzy.gif", nativeFacing: 0 }
+        ],
         "study": [
             { file: "study.gif",  nativeFacing: 0 },
             { file: "study1.gif", nativeFacing: 0 }

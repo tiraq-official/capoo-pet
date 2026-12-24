@@ -22,6 +22,7 @@ Item {
     property real petY: 900
     property real vx: 0
     property real vy: 0
+    property real fallStartY: 900
     property int facing: 1             // -1 = left, 1 = right
     property int climbDir: -1          // -1 = climbing up, 1 = climbing down
 
@@ -41,17 +42,17 @@ Item {
     readonly property real climbSpeed: 92
     readonly property real rollSpeed: 175
 
-    // Movement intent set by PetBrain
-    // "stop" | "walk" | "run" | "roll" | "climb_up" | "climb_down" | "seek_corner" | "seek_border"
+    // Movement intent set by PetBrain:
+    // "stop" | "walk" | "run" | "roll" | "climb_up" | "climb_down" | "seek_corner" | "seek_border" | "seek_descend"
     property string moveIntent: "stop"
     property real targetX: -1
     property var targetBorderWin: null
     property string targetBorderSide: "" // "left" | "right"
 
-    signal landed(string newSurface)
+    signal landed(string newSurface, bool hardFall)
     signal fellOffWindow()
     signal reachedCorner()
-    signal latchedBorder()
+    signal latchedBorder(bool descending)
     signal reachedClimbTop(var win)
     signal reachedClimbBottom()
 
@@ -64,23 +65,17 @@ Item {
     }
 
     // Compute exact { x, facing } so Capoo's 6 feet in climb.gif cling PIXEL-FLUSH to the border!
-    // Note: climb.gif is right-anchored (feet at x = petW - 1 when facing === 1;
-    // when flipped with facing === -1, feet are at x = 1).
     function borderAttachGeom(win, side) {
         var bodyW = petW * 0.55;
         if (side === "left") {
-            // Can Capoo cling to the OUTSIDE of the left border?
             if (win.x >= bodyW) {
                 return { x: win.x - petW + 2, facing: 1 };
             }
-            // Window is flush against left monitor edge -> cling to INSIDE of left border, feet pointing LEFT!
             return { x: Math.max(0, win.x - 2), facing: -1 };
         } else {
-            // Can Capoo cling to the OUTSIDE of the right border?
             if (win.x + win.w <= screenW - bodyW) {
                 return { x: win.x + win.w - 2, facing: -1 };
             }
-            // Window is flush against right monitor edge -> cling to INSIDE of right border, feet pointing RIGHT!
             return { x: Math.min(screenW - petW, win.x + win.w - petW + 2), facing: 1 };
         }
     }
@@ -102,7 +97,6 @@ Item {
         return null;
     }
 
-    // Called whenever Hyprland emits window geometry updates
     function reconcileAttachedWindow() {
         if (surface !== "window_top" && surface !== "window_left" && surface !== "window_right") {
             return;
@@ -143,6 +137,7 @@ Item {
         attachedWindowAddr = "";
         attachedWindow = null;
         moveIntent = "stop";
+        fallStartY = petY;
         vy = 60;
         vx = (Math.random() - 0.5) * 90;
         fellOffWindow();
@@ -162,10 +157,11 @@ Item {
         if (latched) {
             vx = 0;
             vy = 0;
-            landed(surface);
+            landed(surface, false);
             return;
         }
         surface = "air";
+        fallStartY = petY;
         vx = Math.max(-750, Math.min(750, throwVx));
         vy = Math.max(-650, Math.min(650, throwVy));
     }
@@ -233,13 +229,15 @@ Item {
                     var surfaceY = w.y + 6;
                     if (cx >= w.x + 12 && cx <= w.x + w.w - 12 &&
                         prevBottom <= surfaceY + 18 && currBottom >= surfaceY) {
+                        var impactVyW = vy;
+                        var dropDistW = petY - fallStartY;
                         petY = windowTopPetY(w);
                         vx = 0;
                         vy = 0;
                         surface = "window_top";
                         attachedWindowAddr = w.address;
                         attachedWindow = w;
-                        landed("window_top");
+                        landed("window_top", impactVyW > 480 || dropDistW > 170);
                         return;
                     }
                 }
@@ -247,13 +245,15 @@ Item {
 
             var fy = floorY();
             if (petY >= fy) {
+                var impactVy = vy;
+                var dropDist = fy - fallStartY;
                 petY = fy;
                 vx = 0;
                 vy = 0;
                 surface = "floor";
                 attachedWindowAddr = "";
                 attachedWindow = null;
-                landed("floor");
+                landed("floor", impactVy > 480 || dropDist > 170);
             }
             return;
         }
@@ -329,22 +329,30 @@ Item {
             petY = floorY();
         }
 
-        if (moveIntent === "seek_corner" || moveIntent === "seek_border") {
+        if (moveIntent === "seek_corner" || moveIntent === "seek_border" || moveIntent === "seek_descend") {
             if (targetX < 0) {
                 moveIntent = "stop";
                 reachedCorner();
                 return;
             }
             var dx = targetX - petX;
-            if (Math.abs(dx) <= 12) {
+            if (Math.abs(dx) <= 14) {
                 petX = Math.max(minX, Math.min(maxX, targetX));
-                var wasBorder = (moveIntent === "seek_border");
+                var intentWas = moveIntent;
                 moveIntent = "stop";
-                if (wasBorder && targetBorderWin) {
-                    applyWindowBorderAttach(targetBorderWin, targetBorderSide);
-                    petY = Math.min(floorY(), Math.max(windowTopPetY(targetBorderWin) + 24, targetBorderWin.y + targetBorderWin.h - petH));
-                    targetBorderWin = null;
-                    latchedBorder();
+                if ((intentWas === "seek_border" || intentWas === "seek_descend") && targetBorderWin) {
+                    var winRef = targetBorderWin;
+                    applyWindowBorderAttach(winRef, targetBorderSide);
+                    if (intentWas === "seek_descend") {
+                        // Start climbing down from just below the top edge!
+                        petY = Math.max(windowTopPetY(winRef) + 12, winRef.y);
+                        targetBorderWin = null;
+                        latchedBorder(true);
+                    } else {
+                        petY = Math.min(floorY(), Math.max(windowTopPetY(winRef) + 24, winRef.y + winRef.h - petH));
+                        targetBorderWin = null;
+                        latchedBorder(false);
+                    }
                 } else {
                     reachedCorner();
                 }
@@ -352,7 +360,7 @@ Item {
                 facing = dx > 0 ? 1 : -1;
                 var sp = Math.abs(dx) > 360 ? runSpeed * 0.85 : walkSpeed * 1.25;
                 petX += facing * sp * dt;
-                if (surface === "window_top" && (petX < minX || petX > maxX)) {
+                if (surface === "window_top" && moveIntent !== "seek_descend" && (petX < minX || petX > maxX)) {
                     detachAndFall();
                 }
             }

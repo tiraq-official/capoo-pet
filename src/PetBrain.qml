@@ -12,6 +12,10 @@ Item {
     property int currentNativeFacing: -1
     property bool isPeekingEdge: false
 
+    // Hard 15-20s max stay tracker for window_top
+    property double windowTopStartMs: 0
+    property double windowTopMaxMs: 17000
+
     // Click-through in gaming mode so Capoo never steals a click mid-game
     readonly property bool clickThrough: watcher.effectiveMode === "gaming"
 
@@ -28,6 +32,33 @@ Item {
 
     function politeCornerX() {
         return Math.max(16, physics.screenW - physics.petW - 22);
+    }
+
+    function beginWindowTopStay() {
+        windowTopStartMs = Date.now();
+        windowTopMaxMs = 15000 + Math.floor(Math.random() * 5000); // 15–20s hard cap
+    }
+
+    function comeDownFromWindowTop() {
+        var win = physics.attachedWindow;
+        // ~45% chance to climb down the closer side border, ~55% chance to jump off!
+        if (win && Math.random() < 0.45) {
+            var distLeft = Math.abs(physics.petX - win.x);
+            var distRight = Math.abs((physics.petX + physics.petW) - (win.x + win.w));
+            var side = distLeft <= distRight ? "left" : "right";
+            physics.targetBorderWin = win;
+            physics.targetBorderSide = side;
+            physics.targetX = side === "left"
+                ? Math.max(0, win.x + 4)
+                : Math.min(physics.screenW - physics.petW, win.x + win.w - physics.petW - 4);
+            physics.moveIntent = "seek_descend";
+            setAnim("walk");
+            decisionTimer.interval = 7000;
+            decisionTimer.restart();
+        } else {
+            physics.detachAndFall();
+            setAnim("fall");
+        }
     }
 
     function reactToContextChange() {
@@ -138,7 +169,7 @@ Item {
         // ── CASUAL / MISCHIEF MODE ──────────────────────────────────────────
         isPeekingEdge = false;
 
-        // If currently on a vertical border, climb up to top, climb down, or jump off
+        // If currently on a vertical border, climb up, climb down, or drop off
         if (physics.surface === "window_left" || physics.surface === "window_right" ||
             physics.surface === "screen_left" || physics.surface === "screen_right") {
             var rc = Math.random();
@@ -159,36 +190,43 @@ Item {
             return;
         }
 
+        // If perched on a window top edge: enforce 15-20s hard max stay!
+        if (physics.surface === "window_top") {
+            if (windowTopStartMs <= 0) beginWindowTopStay();
+            var elapsed = Date.now() - windowTopStartMs;
+            if (elapsed >= windowTopMaxMs) {
+                comeDownFromWindowTop();
+                return;
+            }
+
+            var remaining = Math.max(1800, windowTopMaxMs - elapsed);
+            var rw = Math.random();
+            if (rw < 0.36) {
+                physics.facing = Math.random() < 0.5 ? -1 : 1;
+                physics.moveIntent = "walk";
+                setAnim("walk");
+                decisionTimer.interval = Math.min(remaining, 3200 + Math.floor(Math.random() * 2500));
+            } else if (rw < 0.60) {
+                physics.moveIntent = "stop";
+                setAnim("mischief");
+                decisionTimer.interval = Math.min(remaining, 3500 + Math.floor(Math.random() * 2000));
+            } else if (rw < 0.74) {
+                physics.moveIntent = "stop";
+                setAnim(Math.random() < 0.5 ? "eat" : "sleep");
+                decisionTimer.interval = Math.min(remaining, 3800 + Math.floor(Math.random() * 2000));
+            } else {
+                comeDownFromWindowTop();
+                return;
+            }
+            decisionTimer.restart();
+            return;
+        }
+
         // Music playing in casual mode -> dance or DJ vibe!
         if (watcher.musicPlaying && Math.random() < 0.55) {
             physics.moveIntent = "stop";
             setAnim(Math.random() < 0.65 ? "dance" : "vibe");
             decisionTimer.interval = 5000 + Math.floor(Math.random() * 4500);
-            decisionTimer.restart();
-            return;
-        }
-
-        // If perched on a window top edge (like above Firefox!), walk along it, cause mischief, or hop down
-        if (physics.surface === "window_top") {
-            var rw = Math.random();
-            if (rw < 0.38) {
-                physics.facing = Math.random() < 0.5 ? -1 : 1;
-                physics.moveIntent = "walk";
-                setAnim("walk");
-                decisionTimer.interval = 3500 + Math.floor(Math.random() * 3500);
-            } else if (rw < 0.62) {
-                physics.moveIntent = "stop";
-                setAnim("mischief");
-                decisionTimer.interval = 4200 + Math.floor(Math.random() * 2800);
-            } else if (rw < 0.78) {
-                physics.moveIntent = "stop";
-                setAnim(Math.random() < 0.5 ? "eat" : "sleep");
-                decisionTimer.interval = 5000 + Math.floor(Math.random() * 3500);
-            } else {
-                physics.detachAndFall();
-                setAnim("fall");
-                return;
-            }
             decisionTimer.restart();
             return;
         }
@@ -201,7 +239,6 @@ Item {
             setAnim("walk");
             decisionTimer.interval = 3500 + Math.floor(Math.random() * 4000);
         } else if (r < 0.42) {
-            // Seek a visible Hyprland window border and climb it all the way to its top!
             var win = physics.pickClimbableWindow();
             if (win) {
                 var side = Math.random() < 0.5 ? "left" : "right";
@@ -274,6 +311,7 @@ Item {
 
     function handleGrabStart() {
         isPeekingEdge = false;
+        windowTopStartMs = 0;
         physics.startGrab();
         setAnim("grab");
         decisionTimer.stop();
@@ -305,7 +343,22 @@ Item {
 
     Connections {
         target: physics
-        function onLanded(newSurface) {
+        function onLanded(newSurface, hardFall) {
+            if (newSurface === "window_top") {
+                brain.beginWindowTopStay();
+            } else {
+                brain.windowTopStartMs = 0;
+            }
+
+            if (hardFall && watcher.effectiveMode !== "gaming") {
+                // Bonked from a fall -> dizzy stars for ~2.2s, then back to normal!
+                physics.moveIntent = "stop";
+                brain.setAnim("dizzy");
+                decisionTimer.interval = 2200;
+                decisionTimer.restart();
+                return;
+            }
+
             if (watcher.effectiveMode === "focus") {
                 var cx = brain.politeCornerX();
                 if (Math.abs(physics.petX - cx) > 48) {
@@ -324,6 +377,7 @@ Item {
             }
         }
         function onFellOffWindow() {
+            brain.windowTopStartMs = 0;
             brain.setAnim("fall");
         }
         function onReachedCorner() {
@@ -333,22 +387,28 @@ Item {
                 brain.decideNextAction();
             }
         }
-        function onLatchedBorder() {
-            // Just reached a window border from the floor -> start climbing up!
-            physics.moveIntent = "climb_up";
-            brain.setAnim("climb");
-            decisionTimer.interval = 8000;
-            decisionTimer.restart();
+        function onLatchedBorder(descending) {
+            brain.windowTopStartMs = 0;
+            if (descending) {
+                physics.moveIntent = "climb_down";
+                brain.setAnim("climb");
+                decisionTimer.interval = 9000;
+                decisionTimer.restart();
+            } else {
+                physics.moveIntent = "climb_up";
+                brain.setAnim("climb");
+                decisionTimer.interval = 8000;
+                decisionTimer.restart();
+            }
         }
         function onReachedClimbTop(win) {
             if (win && physics.surface === "window_top") {
-                // Hopped onto the top border of the window -> walk across it!
+                brain.beginWindowTopStay();
                 physics.moveIntent = "walk";
                 brain.setAnim("walk");
-                decisionTimer.interval = 4200 + Math.floor(Math.random() * 2500);
+                decisionTimer.interval = 4200 + Math.floor(Math.random() * 2000);
                 decisionTimer.restart();
             } else {
-                // Reached top of bare screen edge -> climb back down or drop off (never loop climb_up!)
                 if (Math.random() < 0.5) {
                     physics.moveIntent = "climb_down";
                     brain.setAnim("climb");
@@ -361,6 +421,7 @@ Item {
             }
         }
         function onReachedClimbBottom() {
+            brain.windowTopStartMs = 0;
             brain.decideNextAction();
         }
     }
